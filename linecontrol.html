@@ -93,6 +93,18 @@ header p{font-size:11px;color:rgba(255,255,255,.45)}
 .testall-result .ta-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--border)}
 .testall-result .ta-row:first-child{border-top:none}
 .testall-result .ta-err{color:var(--warn);font-size:12px}
+/* ทดสอบรายงานประจำสัปดาห์ + ส่วนความพึงพอใจ (ใช้โทเคน/คลาสเดิม: .hist-bar .hist-sum .sum-card .preview-box .pill) */
+.sat-test{border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px 16px;margin:0 0 14px}
+.sat-test h4{font-size:14px;font-weight:600;margin-bottom:4px}
+.sat-test .sub{font-size:12.5px;margin-bottom:12px}
+.sat-test .hist-bar{margin-bottom:0}
+.sat-res{margin-top:14px}
+.sat-src{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-bottom:10px}
+.sat-test .hist-sum{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.sat-test .sum-card{padding:10px 12px}
+.sat-test .sum-card .v{font-size:20px}
+.sat-note{font-size:12px;color:var(--warn);background:var(--warn-soft);border-radius:var(--radius-sm);padding:7px 10px;margin-bottom:10px}
+.sat-test .preview-box{max-height:320px}
 .sched-row .meta,.user-row .meta{font-size:12px;color:var(--text-light);margin-top:1px}
 .time-inp{width:54px;padding:7px 4px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);text-align:center;font-family:'IBM Plex Mono',monospace;font-size:14px;background:#fff;-moz-appearance:textfield}
 .time-inp:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -270,6 +282,11 @@ select.wd{padding:7px 6px;border:1px solid var(--border-strong);border-radius:va
   .sched-row{flex-wrap:wrap;gap:10px}
   .sched-row .info{flex-basis:calc(100% - 60px)}
   .msg-row{flex-wrap:wrap}
+  .sat-test{padding:12px}
+  .sat-test .hist-bar select{flex-basis:100%}
+  .sat-test .hist-sum{gap:6px}
+  .sat-test .sum-card{padding:8px 10px}
+  .sat-test .sum-card .v{font-size:17px}
   .chan-pill{padding:5px 8px}
   .chan-pill #chanPillText{max-width:78px;overflow:hidden;text-overflow:ellipsis}
 }
@@ -351,6 +368,19 @@ select.wd{padding:7px 6px;border:1px solid var(--border-strong);border-radius:va
         <span class="testall-hint">ส่งข้อความจริงจากข้อมูลล่าสุดครบทุกชุดให้แอดมินเท่านั้น ใช้ดูหน้าตาข้อความบนมือถือ</span>
       </div>
       <div id="testAllResult" class="testall-result" style="display:none"></div>
+      <section class="sat-test" aria-labelledby="satTestTitle">
+        <h4 id="satTestTitle">รายงานประจำสัปดาห์ · ส่วนความพึงพอใจ</h4>
+        <div class="sub">รายงานใช้งานรถ/น้ำมันที่ส่งทุกวันศุกร์มีสรุปผลประเมินความพึงพอใจ 7 วันล่าสุดต่อท้าย (จำนวนรายการ คะแนน เนื้อหา และข้อเสนอแนะ) · <b>ดูตัวอย่าง</b> = ไม่ส่ง LINE ไม่เสียโควต้า · <b>ส่งทดสอบ</b> = ส่งเฉพาะแอดมิน</div>
+        <div class="hist-bar">
+          <select id="satMode" aria-label="แหล่งข้อมูลความพึงพอใจที่ใช้ทดสอบ" onchange="satModeChanged()">
+            <option value="real">ข้อมูลจริง (7 วันล่าสุด)</option>
+            <option value="sample">ข้อมูลตัวอย่าง (ยังไม่มีผู้ประเมินจริง)</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" onclick="satPreview(event)">ดูตัวอย่างข้อความ</button>
+          <button class="btn btn-primary btn-sm" onclick="satSend(event)">ส่งทดสอบไปยังแอดมิน</button>
+        </div>
+        <div id="satResult" class="sat-res" role="status" aria-live="polite" style="display:none"></div>
+      </section>
       <div id="msgList">
         <div class="sk-row"><div class="sk-lines"><div class="sk-bar sk-line w60"></div><div class="sk-bar sk-line w30"></div></div><div class="sk-bar sk-btn"></div></div>
         <div class="sk-row"><div class="sk-lines"><div class="sk-bar sk-line w60"></div><div class="sk-bar sk-line w30"></div></div><div class="sk-bar sk-btn"></div></div>
@@ -802,6 +832,93 @@ async function testSendAll(ev){
     }
     HIST.stale = true; if (HIST.loaded) loadHistory(true);
   } catch(e) { showToast('เชื่อมต่อไม่สำเร็จ: ' + e.message, 'err'); }
+  setBtnLoading(btn, false);
+}
+
+// ── ทดสอบรายงานประจำสัปดาห์ + ส่วนความพึงพอใจ (tab 2) ──
+function satMode_(){ const el = document.getElementById('satMode'); return el && el.value === 'sample' ? 'sample' : 'real'; }
+function satModeChanged(){ const box = document.getElementById('satResult'); if (box) { box.style.display = 'none'; box.innerHTML = ''; } }
+async function satCall_(action, mode){
+  const r = await gasPost({ action, mode, adminCode: ADMIN_CODE });
+  if (r && /^Unknown action/i.test(String(r.message || ''))) {
+    const err = new Error('ฝั่งเซิร์ฟเวอร์ยังเป็นเวอร์ชันเก่า — Deploy Apps Script เป็น New version ก่อนใช้งานส่วนนี้');
+    err.friendly = true; throw err;
+  }
+  return r;
+}
+function satErr_(e){ showToast(e && e.friendly ? e.message : 'เชื่อมต่อไม่สำเร็จ: ' + ((e && e.message) || ''), 'err', 5000); }
+// แสดงผลสรุป + ข้อความตัวอย่าง · sent = { ok, message } เมื่อเพิ่งส่งทดสอบ
+function satRender_(p, sent){
+  const box = document.getElementById('satResult');
+  if (!box || !p) return;
+  const sample = p.mode === 'sample';
+  const n = Number(p.satisfactionCount) || 0;
+  const avg = Number(p.satisfactionAvg) || 0;
+  const msgs = Number(p.messageCount) || 1;
+  box.innerHTML = `
+    <div class="sat-src">
+      <span class="pill ${sample ? 'warn' : 'mute'}">${sample ? 'ข้อมูลตัวอย่าง · ไม่บันทึกลงชีท' : 'ข้อมูลจริง · ' + escHtml_(p.rangeText || '')}</span>
+      ${sent ? `<span class="pill ${sent.ok ? 'ok' : 'err'}">${sent.ok ? 'ส่งทดสอบแล้ว' : 'ส่งไม่สำเร็จ'}</span>` : ''}
+    </div>
+    <div class="hist-sum">
+      <div class="sum-card"><div class="t">ผู้ประเมิน</div><div class="v">${n}<span class="u"> รายการ</span></div><div class="s">${sample ? 'ข้อมูลตัวอย่าง' : '7 วันล่าสุด'}</div></div>
+      <div class="sum-card"><div class="t">คะแนนเฉลี่ย</div><div class="v">${n ? avg.toFixed(2) : '–'}<span class="u"> /5</span></div><div class="s">${n ? escHtml_(p.ratingLabel || '') : 'ยังไม่มีข้อมูล'}</div></div>
+      <div class="sum-card"><div class="t">ข้อความ LINE</div><div class="v">${msgs}<span class="u"> ข้อความ</span></div><div class="s">${(Number(p.textLength) || 0).toLocaleString()} ตัวอักษร${msgs > 1 ? ' · เกิน 1 ข้อความ' : ''}</div></div>
+    </div>
+    ${(!sample && !n) ? '<div class="sat-note">ยังไม่มีผู้ประเมินใน 7 วันล่าสุด — รายงานจริงจะแสดงบรรทัด "ยังไม่มีผู้ประเมิน" · เลือก "ข้อมูลตัวอย่าง" เพื่อดูหน้าตาเมื่อมีข้อมูล</div>' : ''}
+    <div class="preview-box" id="satPreviewText"></div>`;
+  const pv = document.getElementById('satPreviewText');
+  pv.textContent = p.preview || ''; pv.style.display = 'block';
+  box.style.display = 'block';
+  const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  box.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+}
+
+async function satPreview(ev){
+  const btn = ev && ev.currentTarget;
+  setBtnLoading(btn, true, 'กำลังสร้างตัวอย่าง…');
+  try {
+    const r = await satCall_('previewWeeklySatisfactionLine', satMode_());
+    if (!r || r.status !== 'ok') showToast((r && r.message) || 'สร้างตัวอย่างไม่สำเร็จ', 'err', 4500);
+    else satRender_(r);
+  } catch(e) { satErr_(e); }
+  setBtnLoading(btn, false);
+}
+
+async function satSend(ev){
+  const btn = ev && ev.currentTarget;
+  // เตรียมข้อความก่อน เพื่อให้หน้าต่างยืนยันบอกจำนวนแอดมิน/ข้อความ/โควต้าที่ใช้จริง
+  setBtnLoading(btn, true, 'กำลังเตรียมข้อความ…');
+  let p;
+  try {
+    p = await satCall_('previewWeeklySatisfactionLine', satMode_());
+    if (!p || p.status !== 'ok') { showToast((p && p.message) || 'เตรียมข้อความไม่สำเร็จ', 'err', 4500); setBtnLoading(btn, false); return; }
+  } catch(e) { satErr_(e); setBtnLoading(btn, false); return; }
+  setBtnLoading(btn, false);
+  satRender_(p);
+  const admins = Number(p.adminCount) || 0, msgs = Number(p.messageCount) || 1;
+  if (!admins) { showToast('ยังไม่มีแอดมินลงทะเบียนรับรายงานนี้ — ตรวจที่แท็บ "ผู้รับข้อความ"', 'err', 5000); return; }
+  const sample = p.mode === 'sample';
+  const ok = await confirmModal({
+    title: 'ส่งทดสอบรายงานประจำสัปดาห์',
+    body: `<p>ส่งรายงานประจำสัปดาห์ (รวมส่วนความพึงพอใจ) ไปยัง <b>แอดมินเท่านั้น</b> ไม่ส่งถึงผู้รับอื่น</p>
+           <dl class="kv">
+             <dt>ข้อมูลความพึงพอใจ</dt><dd>${sample ? 'ข้อมูลตัวอย่าง (ไม่บันทึกลงชีท)' : 'ข้อมูลจริง · ' + (Number(p.satisfactionCount) || 0) + ' รายการ'}</dd>
+             <dt>ผู้รับ</dt><dd>แอดมิน · ${admins} คน</dd>
+             <dt>บัญชี LINE</dt><dd>${escHtml_(activeChannelText_())}</dd>
+           </dl>
+           <p class="note">ใช้โควต้า LINE ${msgs} ข้อความ × ${admins} คน = ${msgs * admins} ข้อความ · บันทึกลงแท็บ "ประวัติการส่ง" เป็น "ทดสอบส่ง"</p>`,
+    okLabel: 'ส่งทดสอบ'
+  });
+  if (!ok) return;
+  setBtnLoading(btn, true, 'กำลังส่ง…');
+  try {
+    const r = await satCall_('testSendWeeklySatisfactionLine', satMode_());
+    const good = !!r && r.status === 'ok';
+    if (r && r.preview) satRender_(r, { ok: good });
+    showToast((r && r.message) || (good ? 'ส่งสำเร็จ' : 'ส่งไม่สำเร็จ'), good ? 'ok' : 'err', 5000);
+    HIST.stale = true; if (HIST.loaded) loadHistory(true);
+  } catch(e) { satErr_(e); }
   setBtnLoading(btn, false);
 }
 
