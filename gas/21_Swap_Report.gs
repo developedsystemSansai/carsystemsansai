@@ -351,6 +351,14 @@ function swapReportFillSheet_(sheet, monthLabel, rows) {
     sheet.getRange(dataStart, c, dataArr.length, 1).setHorizontalAlignment('left');
   });
 
+  // ✅ บังคับช่อง ว/ด/ป ให้อยู่ "บรรทัดเดียวเท่านั้น": ปิดการตัดบรรทัด (CLIP) + ลดฟอนต์เป็น 12 ให้พอดีความกว้าง 135px
+  //    คอลัมน์ 2 (ว/ด/ป บันทึก), 4, 6 (ผู้ขอแลก), 10, 12 (ผู้รับแลก)
+  [2, 4, 6, 10, 12].forEach(function (c) {
+    sheet.getRange(dataStart, c, dataArr.length, 1)
+      .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP)
+      .setFontSize(12);
+  });
+
   // ── ท้ายฟอร์ม: ลงนาม 3 คน ตามเทมเพลตจริง (พขร. / นักวิเคราะห์ฯ ผู้ตรวจสอบ / ผู้อำนวยการ ผู้อนุมัติ) ──
   // ✅ FIX: เดิมแยก "ตรวจสอบแล้ว"/"ตำแหน่ง" ไว้คอลัมน์แคบๆ ต่างหาก (คอลัมน์ 1/6/12 ใช้ร่วมกับคอลัมน์ลำดับ)
   //    ทำให้ข้อความล้นตัดคำตอนพิมพ์ (จัดชิดขวาในคอลัมน์แคบ) — ตอนนี้รวมทุกบรรทัดไว้ในบล็อกกว้างเดียวกัน
