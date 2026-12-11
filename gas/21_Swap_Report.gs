@@ -231,8 +231,8 @@ function generateSwapMonthlyReportPdf(payload) {
     try { destFolder.addFile(ssFile); DriveApp.getRootFolder().removeFile(ssFile); } catch (moveErr) { /* ข้ามได้ ไม่กระทบผลลัพธ์ */ }
 
     var exportUrl = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export' +
-      '?format=pdf&size=A4&portrait=false&scale=4' + // ✅ scale=4 = พอดี 1 หน้า (ทั้งกว้างและสูง) — ห้ามแบ่งหน้า ไม่ให้ส่วนลงนามหลุดไปหน้าถัดไป
-      '&top_margin=0.3&bottom_margin=0.3&left_margin=0.3&right_margin=0.3' +
+      '?format=pdf&size=A4&portrait=false&scale=4' + // ✅ A4 แนวนอน (ใบขวาง) · scale=4 = พอดี 1 หน้า (ทั้งกว้างและสูง) — ห้ามแบ่งหน้า ไม่ให้ส่วนลงนามหลุดไปหน้าถัดไป
+      '&top_margin=0.3&bottom_margin=0.3&left_margin=0.2&right_margin=0.2' + // ✅ ขอบซ้าย-ขวาแคบลง (0.2") ให้ตารางใช้แนวกว้างของกระดาษได้มากขึ้น
       '&gridlines=false&printtitle=false&sheetnames=false&pagenumbers=false' +
       // ✅ FIX: ทำให้ "หัวตาราง" (แถวที่ตรึงไว้ด้วย setFrozenRows ใน swapReportFillSheet_) พิมพ์ซ้ำทุกหน้า
       //    เดิมไม่มีพารามิเตอร์นี้ (ค่าเริ่มต้นของ Google Sheets export คือ false) ทำให้พอเอกสารยาวเกิน 1 หน้า
@@ -376,11 +376,13 @@ function swapReportFillSheet_(sheet, monthLabel, rows) {
   sheet.setRowHeight(sigRow + 1, 30); // แถวว่างสำหรับเซ็นชื่อ — สูงกว่าปกติเพื่อให้มีที่ว่างพอ
 
   // ── ความกว้างคอลัมน์ / ความสูงแถว (พิกเซล) ──
-  var widthsPx = [45, 85, 150, 70, 55, 70, 55, 150, 20, 70, 55, 70, 55, 100, 100, 100, 140];
+  // ✅ ขยายคอลัมน์ ว/ด/ป (คอลัมน์ 4,6,10,12) เป็น 135px ให้ "17 พฤศจิกายน 2569" อยู่บรรทัดเดียว (เดิม 70px ตัดเป็น 3 บรรทัด)
+  //    และขยายคอลัมน์เวรเป็น 65px ให้ "ไม่มีเวร" ไม่ถูกตัดคำ — ลดคอลัมน์ชื่อ/ลายมือชื่อ/หมายเหตุลงเล็กน้อยชดเชย
+  var widthsPx = [45, 85, 140, 135, 65, 135, 65, 140, 20, 135, 65, 135, 65, 95, 95, 95, 120];
   widthsPx.forEach(function (w, idx) { sheet.setColumnWidth(idx + 1, w); });
   sheet.setRowHeight(1, 30); sheet.setRowHeight(2, 20);
-  sheet.setRowHeight(3, 42); sheet.setRowHeight(4, 42);
-  for (var rIdx = dataStart; rIdx <= dataEnd; rIdx++) sheet.setRowHeight(rIdx, 42);
+  sheet.setRowHeight(3, 42); sheet.setRowHeight(4, 30);
+  for (var rIdx = dataStart; rIdx <= dataEnd; rIdx++) sheet.setRowHeight(rIdx, 34); // วันที่บรรทัดเดียวแล้ว จึงลดความสูงแถวลงได้
 
   sheet.setHiddenGridlines(true);
 }

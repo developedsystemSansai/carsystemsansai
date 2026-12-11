@@ -1092,10 +1092,10 @@ function buildSwapReportWorksheet(monthLabel, rows){
   ];
 
   ws['!cols'] = [
-    {wch:6},{wch:16},{wch:22},{wch:14},{wch:9},{wch:14},{wch:9},
-    {wch:22},{wch:1},{wch:14},{wch:9},{wch:14},{wch:9},
-    {wch:16},{wch:16},{wch:16},{wch:20}
-  ];
+    {wch:6},{wch:14},{wch:22},{wch:20},{wch:10},{wch:20},{wch:10},
+    {wch:22},{wch:1},{wch:20},{wch:10},{wch:20},{wch:10},
+    {wch:15},{wch:15},{wch:15},{wch:18}
+  ]; // ✅ คอลัมน์ ว/ด/ป กว้าง 20 ให้ "17 พฤศจิกายน 2569" อยู่บรรทัดเดียว
   ws['!rows'] = aoa.map((_,i)=> i===0 ? {hpt:22} : (i>=2 && i<=3 ? {hpt:30} : (i>=dataStart && i<=dataEnd ? {hpt:26} : (i===sigRow+1 ? {hpt:34} : {hpt:18}))));
 
   function setStyle(r,c,style){
@@ -1114,6 +1114,7 @@ function buildSwapReportWorksheet(monthLabel, rows){
   //    หัวเรื่อง+หัวตาราง (แถว 1-4) ไม่ติดซ้ำในหน้าถัดไป
   ws['!printHeader'] = [1, 4];
   ws['!margins'] = { left:0.3, right:0.3, top:0.4, bottom:0.4, header:0.2, footer:0.2 };
+  ws['!pageSetup'] = { orientation:'landscape', paperSize:9, fitToWidth:1, fitToHeight:0 }; // ✅ A4 แนวนอน พอดีความกว้างหน้ากระดาษ
   return ws;
 }
 
