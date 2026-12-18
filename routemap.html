@@ -660,6 +660,13 @@
           <button class="btn btn-primary" style="width:100%;" onclick="saveDestSplit()">แยกเป็น 2 ปลายทาง</button>
           <div id="destSplitUndo"></div>
         </div>
+        <div class="destedit-section">
+          <label class="destedit-label" for="destMissionInput">ย้ายไปเป็น "ภารกิจนอกเหนือปลายทาง" (ไม่ใช่ชื่อสถานที่)</label>
+          <input type="text" id="destMissionInput" list="destMissionOptions" placeholder="เลือก/พิมพ์ประเภทภารกิจ เช่น อื่นๆ, เยี่ยมบ้าน, ส่งแลป" autocomplete="off">
+          <datalist id="destMissionOptions"></datalist>
+          <div class="destedit-hint">ทริปที่บันทึกปลายทางนี้เพียงอย่างเดียวจะถูกนับในตารางภารกิจนอกเหนือปลายทาง และหายจากอันดับจุดหมาย (ไม่แก้ข้อมูลในชีต · ยกเลิกได้ที่ปุ่ม "จัดกลุ่มภารกิจ")</div>
+          <button class="btn btn-ghost" style="width:100%;" onclick="saveDestToMission()">ย้ายเป็นภารกิจนอกเหนือปลายทาง</button>
+        </div>
         <div class="destedit-actions" id="destEditActions"></div>
       </div>
     </div>
@@ -1316,6 +1323,11 @@ function openDestEditModal(name) {
       + '<button class="btn btn-ghost" style="color:var(--danger);" onclick="destEditRemovePin()">ลบหมุด</button>'
     : '<button class="btn btn-ghost" onclick="destEditPin()">ปักหมุด</button>';
   renderDestSplitSection(name);
+  const missionLabels = new Set(MISSION_TYPES.map(m => m.label));
+  Object.values(missionGroups).forEach(l => missionLabels.add(l));
+  document.getElementById('destMissionOptions').innerHTML =
+    Array.from(missionLabels).map(l => '<option value="' + escAttr(l) + '"></option>').join('');
+  document.getElementById('destMissionInput').value = '';
   document.getElementById('destEditOverlay').classList.add('show');
   setTimeout(() => document.getElementById('destEditInput').select(), 50);
 }
@@ -1428,6 +1440,37 @@ function undoDestSplit() {
   if (!name) return;
   Object.keys(destSplits).forEach(k => { if ((destSplits[k] || []).indexOf(name) !== -1) delete destSplits[k]; });
   saveDestSplitsToStorage();
+  closeDestEditModal();
+  applyFilters();
+  renderLiveMap();
+}
+
+// ── ย้ายปลายทางนี้ไปเป็น "ภารกิจนอกเหนือปลายทาง" ──
+// กลุ่มภารกิจผูกกับ "ข้อความปลายทางทั้งก้อน" ของทริป (ดู classifyMission) จึงย้ายเฉพาะทริปที่ปลายทางมีแค่จุดนี้จุดเดียว
+// ทริปที่แวะหลายจุดและมีจุดนี้ปนอยู่ จะไม่ถูกย้าย (ไม่งั้นจุดอื่นในทริปเดียวกันจะหายไปด้วย)
+function saveDestToMission() {
+  const name = destEditTarget;
+  if (!name) return;
+  const label = normName(document.getElementById('destMissionInput').value);
+  if (!label) { alert('กรุณาเลือกหรือพิมพ์ประเภทภารกิจ'); return; }
+  const single = new Set();
+  let multi = 0;
+  allTrips.forEach(t => {
+    const rawDest = t['ปลายทาง'];
+    const key = normName(rawDest);
+    if (!key || classifyMission(rawDest)) return;
+    const names = splitDestNames(rawDest);
+    if (names.indexOf(name) === -1) return;
+    if (names.length === 1) single.add(key); else multi++;
+  });
+  if (!single.size) {
+    alert('ไม่พบทริปที่บันทึกปลายทางนี้เพียงจุดเดียว' + (multi ? ' (มี ' + multi + ' ทริปที่แวะหลายจุด ย้ายไม่ได้ — ใช้ "แยกเป็น 2 ปลายทาง" หรือแก้ชื่อแทน)' : ''));
+    return;
+  }
+  if (!confirm('ย้าย "' + name + '" (' + single.size + ' รูปแบบข้อความ) ไปเป็นภารกิจ "' + label + '" ?'
+      + (multi ? '\n\nหมายเหตุ: ทริปที่แวะหลายจุดและมีปลายทางนี้ปนอยู่ ' + multi + ' ทริป จะไม่ถูกย้าย' : ''))) return;
+  single.forEach(k => { missionGroups[k] = label; });
+  saveMissionGroupsToStorage();
   closeDestEditModal();
   applyFilters();
   renderLiveMap();
