@@ -128,6 +128,14 @@
   .pin-badge.editbtn:hover { background: #d3e6f8; }
   .pin-badge.delbtn { background: var(--danger-soft); color: var(--danger); }
   .pin-badge.delbtn:hover { background: #fbd9d4; }
+  /* ── ปุ่มแก้ไขปลายทางในรายการ "อันดับจุดหมายยอดนิยม" + โมดัลแก้ไข ── */
+  .dest-edit-btn { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border-strong); background: #fff; color: var(--blue); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+  .dest-edit-btn:hover { background: var(--blue-soft); border-color: var(--blue); }
+  .destedit-box { max-width: 480px; }
+  .destedit-label { font-size: 12px; font-weight: 700; color: var(--navy); display: block; margin-bottom: 4px; }
+  .destedit-box input[type=text] { width: 100%; font-family: inherit; font-size: 13px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-sizing: border-box; }
+  .destedit-hint { font-size: 11.5px; color: var(--text-light); margin: 6px 0 14px; line-height: 1.5; }
+  .destedit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 
   /* ── โมดัล "จัดกลุ่มปลายทาง" ── */
   .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(13,33,55,.55); z-index: 1000; align-items: center; justify-content: center; padding: 20px; }
@@ -609,6 +617,27 @@
           <datalist id="pinChoiceMergeOptions"></datalist>
           <button class="btn btn-primary" style="width:100%;" onclick="confirmPinChoiceMerge()">รวมเป็นปลายทางเดียวกัน</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ โมดัล "แก้ไขปลายทาง" — เปิดจากปุ่มดินสอในรายการอันดับจุดหมายยอดนิยม ═══════════ -->
+  <div class="modal-overlay" id="destEditOverlay" onclick="if(event.target===this) closeDestEditModal();">
+    <div class="modal-box destedit-box">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">แก้ไขปลายทาง</div>
+          <div class="modal-sub">กำลังแก้ไข "<b id="destEditName"></b>"</div>
+        </div>
+        <button class="modal-close" onclick="closeDestEditModal()"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <label class="destedit-label" for="destEditInput">ชื่อปลายทาง (แก้ชื่อ หรือพิมพ์ชื่อปลายทางอื่นเพื่อรวมเข้าด้วยกัน)</label>
+        <input type="text" id="destEditInput" list="destEditOptions" autocomplete="off">
+        <datalist id="destEditOptions"></datalist>
+        <div class="destedit-hint" id="destEditHint"></div>
+        <button class="btn btn-primary" style="width:100%;" onclick="saveDestEdit()">บันทึกชื่อปลายทาง</button>
+        <div class="destedit-actions" id="destEditActions"></div>
       </div>
     </div>
   </div>
@@ -1223,6 +1252,82 @@ function confirmPinChoiceMerge() {
   if (groupOverlay && groupOverlay.classList.contains('show')) {
     renderGroupModalList();
     renderGroupAliasList();
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  แก้ไขปลายทางจากรายการ "อันดับจุดหมายยอดนิยม" (ปุ่มดินสอ)
+//  - เปลี่ยนชื่อ: ใช้กลไก destGroups เดิม (ไม่แก้ข้อมูลดิบในชีต) · ถ้าพิมพ์ชื่อที่มีอยู่แล้ว = รวมเข้ากับปลายทางนั้น
+//  - หมุดเดิมของปลายทางจะย้ายตามชื่อใหม่ให้อัตโนมัติ (ถ้าชื่อใหม่ยังไม่มีหมุด)
+//  - ย้ายตำแหน่งหมุด / ลบหมุด / ปักหมุด เรียกฟังก์ชันเดิมทั้งหมด
+//  หมายเหตุ: การเปลี่ยนชื่อ/รวมเก็บในเบราว์เซอร์นี้ (เหมือนฟีเจอร์ "จัดกลุ่มปลายทาง") ส่วนหมุดบันทึกลง Google Sheet
+// ════════════════════════════════════════════════════════════
+let destEditTarget = null;
+
+function openDestEditModal(name) {
+  destEditTarget = name;
+  document.getElementById('destEditName').textContent = name;
+  document.getElementById('destEditInput').value = name;
+  document.getElementById('destEditOptions').innerHTML =
+    destFreq.filter(d => d.name !== name).map(d => '<option value="' + escAttr(d.name) + '"></option>').join('');
+  const pinned = !!allPins[normName(name)];
+  document.getElementById('destEditHint').textContent = pinned
+    ? 'ปลายทางนี้ปักหมุดแล้ว — หมุดจะย้ายไปใช้ชื่อใหม่ให้อัตโนมัติ'
+    : 'ปลายทางนี้ยังไม่ได้ปักหมุด — หลังแก้ชื่อแล้วกด "ปักหมุด" เพื่อระบุตำแหน่งได้';
+  document.getElementById('destEditActions').innerHTML = pinned
+    ? '<button class="btn btn-ghost" onclick="destEditMovePin()">ย้ายตำแหน่งหมุด</button>'
+      + '<button class="btn btn-ghost" style="color:var(--danger);" onclick="destEditRemovePin()">ลบหมุด</button>'
+    : '<button class="btn btn-ghost" onclick="destEditPin()">ปักหมุด</button>';
+  document.getElementById('destEditOverlay').classList.add('show');
+  setTimeout(() => document.getElementById('destEditInput').select(), 50);
+}
+
+function closeDestEditModal() {
+  document.getElementById('destEditOverlay').classList.remove('show');
+  destEditTarget = null;
+}
+
+function destEditMovePin() { const n = destEditTarget; closeDestEditModal(); focusDest(n); startPinMode(n); }
+function destEditPin()     { const n = destEditTarget; closeDestEditModal(); openPinChoiceModal(n); }
+async function destEditRemovePin() { const n = destEditTarget; closeDestEditModal(); await removePin(n); }
+
+async function postPinAction_(payload) {
+  const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+  const json = await res.json();
+  if (!json || json.status !== 'ok') throw new Error((json && json.message) || 'ไม่ทราบสาเหตุ');
+  return json;
+}
+
+async function saveDestEdit() {
+  const oldName = destEditTarget;
+  const newName = normName(document.getElementById('destEditInput').value);
+  if (!oldName) return;
+  if (!newName) { alert('กรุณาระบุชื่อปลายทาง'); return; }
+  if (newName === oldName) { closeDestEditModal(); return; }
+  try {
+    // 1) ย้ายหมุดตามชื่อใหม่ (เฉพาะกรณีชื่อใหม่ยังไม่มีหมุด) แล้วลบหมุดชื่อเก่า
+    const oldPin = allPins[normName(oldName)];
+    const newPin = allPins[normName(newName)];
+    if (oldPin) {
+      if (!newPin) {
+        await postPinAction_({ action: 'saveLocationPin', name: newName, lat: oldPin.lat, lng: oldPin.lng, pinnedBy: CURRENT_USER + ' (แก้ไขชื่อ)' });
+        allPins[normName(newName)] = { name: newName, lat: oldPin.lat, lng: oldPin.lng };
+      }
+      await postPinAction_({ action: 'deleteLocationPin', name: oldName });
+      delete allPins[normName(oldName)];
+    }
+    // 2) ชื่อดิบทุกแบบที่ถูกนับเป็นปลายทางเดิม → ชี้ไปที่ชื่อใหม่
+    const raws = new Set([oldName]);
+    getRawDestTally().forEach(r => { if (r.current === oldName) raws.add(r.raw); });
+    Object.keys(destGroups).forEach(k => { if (destGroups[k] === oldName) raws.add(k); });
+    delete destGroups[newName]; // ชื่อใหม่เป็นชื่อหลัก ไม่ให้ชี้ต่อไปที่อื่น
+    raws.forEach(raw => { if (raw !== newName) destGroups[raw] = newName; });
+    saveDestGroupsToStorage();
+    closeDestEditModal();
+    applyFilters();
+    renderLiveMap();
+  } catch (err) {
+    alert('แก้ไขปลายทางไม่สำเร็จ: ' + (err.message || err));
   }
 }
 
@@ -2056,6 +2161,7 @@ function renderList() {
       +   '<div class="dest-sub">รวม ' + d.distanceKm.toFixed(1) + ' กม.</div>'
       + '</div>'
       + '<div class="dest-count">' + d.count + '</div>'
+      + '<button class="dest-edit-btn" title="แก้ไขปลายทาง" aria-label="แก้ไขปลายทาง" onclick="event.stopPropagation();openDestEditModal(\'' + escAttr(d.name) + '\')"><svg class="ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>'
       + badge
       + '</div>';
   }).join('');
