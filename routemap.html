@@ -135,6 +135,10 @@
   .destedit-label { font-size: 12px; font-weight: 700; color: var(--navy); display: block; margin-bottom: 4px; }
   .destedit-box input[type=text] { width: 100%; font-family: inherit; font-size: 13px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-sizing: border-box; }
   .destedit-hint { font-size: 11.5px; color: var(--text-light); margin: 6px 0 14px; line-height: 1.5; }
+  .destedit-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .destedit-cuts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+  .destedit-cut { font-family: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--navy); cursor: pointer; }
+  .destedit-cut:hover { background: var(--blue-soft); border-color: var(--blue); }
   .destedit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 
   /* ── โมดัล "จัดกลุ่มปลายทาง" ── */
@@ -637,6 +641,15 @@
         <datalist id="destEditOptions"></datalist>
         <div class="destedit-hint" id="destEditHint"></div>
         <button class="btn btn-primary" style="width:100%;" onclick="saveDestEdit()">บันทึกชื่อปลายทาง</button>
+        <div class="destedit-section" id="destSplitSection">
+          <label class="destedit-label">แยกเป็น 2 ปลายทาง (กรณีบันทึก 2 สถานที่ติดกัน เว้นวรรคอย่างเดียว)</label>
+          <div class="destedit-cuts" id="destSplitCuts"></div>
+          <input type="text" id="destSplitA" placeholder="ปลายทางที่ 1" autocomplete="off" style="margin-bottom:8px;">
+          <input type="text" id="destSplitB" placeholder="ปลายทางที่ 2" autocomplete="off">
+          <div class="destedit-hint">กดปุ่ม "ตัดหลัง …" เพื่อเลือกจุดตัด หรือพิมพ์ชื่อเองก็ได้ · ทริปที่เคยบันทึกด้วยข้อความนี้จะถูกนับเป็น 2 ปลายทางทันที (ไม่แก้ข้อมูลในชีต)</div>
+          <button class="btn btn-primary" style="width:100%;" onclick="saveDestSplit()">แยกเป็น 2 ปลายทาง</button>
+          <div id="destSplitUndo"></div>
+        </div>
         <div class="destedit-actions" id="destEditActions"></div>
       </div>
     </div>
@@ -686,6 +699,9 @@ let durationStatsCache = { trips: [], overallAvg: 0, totalValidTrips: 0 };
 // ════════════════════════════════════════════════════════════
 let destGroups = {}; // { normalizedRawName: canonicalGroupName }
 const DEST_GROUPS_STORAGE_KEY = 'sansaiRoutemapDestGroupsV1';
+// ── แยกปลายทาง: ข้อความที่พขร.พิมพ์ 2 สถานที่ติดกันโดยเว้นวรรคอย่างเดียว (ไม่มี , หรือ /) → แยกเป็นหลายปลายทาง ──
+let destSplits = {}; // { rawSegmentText: [ปลายทาง1, ปลายทาง2, ...] }
+const DEST_SPLITS_STORAGE_KEY = 'sansaiRoutemapDestSplitsV1';
 
 function loadDestGroups() {
   try {
@@ -694,9 +710,21 @@ function loadDestGroups() {
   } catch (err) {
     destGroups = {};
   }
+  try {
+    const rawSp = localStorage.getItem(DEST_SPLITS_STORAGE_KEY);
+    destSplits = rawSp ? JSON.parse(rawSp) : {};
+  } catch (err) {
+    destSplits = {};
+  }
   // ถ้ามีการเชื่อมต่อ backend สำหรับเก็บกลุ่มแบบใช้ร่วมกันทั้งทีม (ดูหมายเหตุท้ายไฟล์ Code.gs)
   // ให้ดึงมาซ้อนทับค่า local ตรงนี้แทน/เพิ่มเติม เช่น:
   // fetch(GAS_URL + '?action=getDestGroups').then(r=>r.json()).then(res=>{ if(res&&res.data){ destGroups = res.data; renderList(); applyFilters(); }});
+}
+
+function saveDestSplitsToStorage() {
+  try {
+    localStorage.setItem(DEST_SPLITS_STORAGE_KEY, JSON.stringify(destSplits));
+  } catch (err) { /* เก็บไม่ได้ ใช้งานต่อได้ในเซสชันนี้ */ }
 }
 
 function saveDestGroupsToStorage() {
@@ -1278,6 +1306,7 @@ function openDestEditModal(name) {
     ? '<button class="btn btn-ghost" onclick="destEditMovePin()">ย้ายตำแหน่งหมุด</button>'
       + '<button class="btn btn-ghost" style="color:var(--danger);" onclick="destEditRemovePin()">ลบหมุด</button>'
     : '<button class="btn btn-ghost" onclick="destEditPin()">ปักหมุด</button>';
+  renderDestSplitSection(name);
   document.getElementById('destEditOverlay').classList.add('show');
   setTimeout(() => document.getElementById('destEditInput').select(), 50);
 }
@@ -1285,6 +1314,66 @@ function openDestEditModal(name) {
 function closeDestEditModal() {
   document.getElementById('destEditOverlay').classList.remove('show');
   destEditTarget = null;
+}
+
+// ── แยกปลายทาง: เตรียมช่องกรอก + ปุ่มจุดตัดตามช่องว่างในชื่อ ──
+function renderDestSplitSection(name) {
+  const words = String(name).trim().split(/\s+/).filter(Boolean);
+  const cuts = document.getElementById('destSplitCuts');
+  const a = document.getElementById('destSplitA');
+  const b = document.getElementById('destSplitB');
+  cuts.innerHTML = '';
+  for (let i = 1; i < words.length; i++) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'destedit-cut';
+    btn.textContent = 'ตัดหลัง “' + words[i - 1] + '”';
+    btn.onclick = () => { a.value = words.slice(0, i).join(' '); b.value = words.slice(i).join(' '); };
+    cuts.appendChild(btn);
+  }
+  if (words.length >= 2) {
+    const mid = Math.ceil(words.length / 2);
+    a.value = words.slice(0, mid).join(' ');
+    b.value = words.slice(mid).join(' ');
+  } else {
+    a.value = name; b.value = '';
+  }
+  // ถ้าชื่อนี้เกิดจากการแยกไว้ก่อนหน้า ให้มีปุ่มยกเลิกการแยก
+  const undoKeys = Object.keys(destSplits).filter(k => (destSplits[k] || []).indexOf(name) !== -1);
+  document.getElementById('destSplitUndo').innerHTML = undoKeys.length
+    ? '<button class="btn btn-ghost" style="width:100%;margin-top:8px;" onclick="undoDestSplit()">ยกเลิกการแยกที่ทำให้เกิดชื่อนี้ (' + undoKeys.length + ' ข้อความ)</button>'
+    : '';
+}
+
+function saveDestSplit() {
+  const name = destEditTarget;
+  if (!name) return;
+  const p1 = normName(document.getElementById('destSplitA').value);
+  const p2 = normName(document.getElementById('destSplitB').value);
+  if (!p1 || !p2) { alert('กรุณาระบุปลายทางให้ครบทั้ง 2 ช่อง'); return; }
+  if (p1 === p2) { alert('ปลายทางทั้ง 2 ช่องต้องไม่เหมือนกัน'); return; }
+  // หาข้อความดิบที่ถูกนับเป็นปลายทางนี้ และตัวอักษร(ไม่นับช่องว่าง)ตรงกับ ปลายทาง1+ปลายทาง2 — แยกเฉพาะข้อความที่ตรงจริง ไม่กระทบข้อความอื่นที่รวมไว้ในชื่อเดียวกัน
+  const sq = x => String(x).replace(/\s+/g, '');
+  const target = sq(p1 + p2);
+  const keys = new Set();
+  getRawDestTally().forEach(r => { if (r.current === name && sq(r.raw) === target) keys.add(r.raw); });
+  if (sq(name) === target) keys.add(name);
+  if (!keys.size) { alert('ชื่อที่แยกไม่ตรงกับข้อความเดิมของ "' + name + '" — ตรวจว่าพิมพ์ครบและไม่เพิ่ม/ตัดตัวอักษร (เว้นวรรคปรับได้)'); return; }
+  keys.forEach(k => { destSplits[k] = [p1, p2]; });
+  saveDestSplitsToStorage();
+  closeDestEditModal();
+  applyFilters();
+  renderLiveMap();
+}
+
+function undoDestSplit() {
+  const name = destEditTarget;
+  if (!name) return;
+  Object.keys(destSplits).forEach(k => { if ((destSplits[k] || []).indexOf(name) !== -1) delete destSplits[k]; });
+  saveDestSplitsToStorage();
+  closeDestEditModal();
+  applyFilters();
+  renderLiveMap();
 }
 
 function destEditMovePin() { const n = destEditTarget; closeDestEditModal(); focusDest(n); startPinMode(n); }
@@ -1361,10 +1450,17 @@ function normName(s) {
 // ให้เป็นรายชื่อแยกทีละจุด — ตัดด้วยทั้งจุลภาค (,) และเครื่องหมาย (/) โดยไม่สนใจว่ามีวรรคคั่นหน้า-หลังหรือไม่ก็ตาม
 // แล้ว group ชื่อที่หมายถึงสถานที่เดียวกันแต่เขียนคนละแบบให้เป็นชื่อเดียวกัน (ดู canonicalDestName)
 function splitDestNames(raw) {
-  return String(raw || '')
-    .split(/[,/]/)
-    .map(s => canonicalDestName(normName(s)))
-    .filter(Boolean);
+  const out = [];
+  String(raw || '').split(/[,/]/).forEach(seg => {
+    const key = normName(seg);
+    if (!key) return;
+    const parts = destSplits[key]; // ผู้ใช้สั่ง "แยกปลายทาง" ไว้ (เช่น "รพ.ดอยสะเก็ด อบจ." → 2 ปลายทาง)
+    (parts && parts.length ? parts : [key]).forEach(p => {
+      const c = canonicalDestName(normName(p));
+      if (c) out.push(c);
+    });
+  });
+  return out;
 }
 
 // รวมชื่อสถานที่ที่สะกด/เขียนย่อต่างกันแต่หมายถึงที่เดียวกัน ให้กลายเป็นชื่อมาตรฐานเดียว ก่อนนับความถี่/ปักหมุด
