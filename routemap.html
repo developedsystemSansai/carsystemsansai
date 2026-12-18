@@ -656,7 +656,7 @@
           <div class="destedit-suggest" id="destSuggestA"></div>
           <input type="text" id="destSplitB" placeholder="ปลายทางที่ 2" autocomplete="off" style="margin-top:8px;" oninput="renderDestSuggest('destSplitB','destSuggestB')">
           <div class="destedit-suggest" id="destSuggestB"></div>
-          <div class="destedit-hint">กดปุ่ม "ตัดหลัง …" เพื่อเลือกจุดตัด หรือพิมพ์ชื่อเองก็ได้ · ทริปที่เคยบันทึกด้วยข้อความนี้จะถูกนับเป็น 2 ปลายทางทันที (ไม่แก้ข้อมูลในชีต)</div>
+          <div class="destedit-hint">กดปุ่ม "ตัดหลัง …" เพื่อเลือกจุดตัด หรือพิมพ์/แก้ชื่อทั้ง 2 ช่องเองได้เลย · ทริปที่เคยบันทึกด้วยชื่อนี้จะถูกนับเป็น 2 ปลายทางทันที (ไม่แก้ข้อมูลในชีต)</div>
           <button class="btn btn-primary" style="width:100%;" onclick="saveDestSplit()">แยกเป็น 2 ปลายทาง</button>
           <div id="destSplitUndo"></div>
         </div>
@@ -1412,13 +1412,10 @@ function saveDestSplit() {
   const p2 = normName(document.getElementById('destSplitB').value);
   if (!p1 || !p2) { alert('กรุณาระบุปลายทางให้ครบทั้ง 2 ช่อง'); return; }
   if (p1 === p2) { alert('ปลายทางทั้ง 2 ช่องต้องไม่เหมือนกัน'); return; }
-  // หาข้อความดิบที่ถูกนับเป็นปลายทางนี้ และตัวอักษร(ไม่นับช่องว่าง)ตรงกับ ปลายทาง1+ปลายทาง2 — แยกเฉพาะข้อความที่ตรงจริง ไม่กระทบข้อความอื่นที่รวมไว้ในชื่อเดียวกัน
-  const sq = x => String(x).replace(/\s+/g, '');
-  const target = sq(p1 + p2);
-  const keys = new Set();
-  getRawDestTally().forEach(r => { if (r.current === name && sq(r.raw) === target) keys.add(r.raw); });
-  if (sq(name) === target) keys.add(name);
-  if (!keys.size) { alert('ชื่อที่แยกไม่ตรงกับข้อความเดิมของ "' + name + '" — ตรวจว่าพิมพ์ครบและไม่เพิ่ม/ตัดตัวอักษร (เว้นวรรคปรับได้)'); return; }
+  // ถือเป็นการแก้ไขปลายทางโดยตรง: ข้อความดิบทุกแบบที่ถูกนับเป็นปลายทางนี้ → แยกเป็น ปลายทาง1 + ปลายทาง2 ตามที่พิมพ์
+  // (ไม่บังคับให้ชื่อที่พิมพ์ต้องตรงกับข้อความเดิม — แก้ชื่อใหม่ได้เลย เช่น "รพ.นครพิงค์/สวนดอก" → "รพ.นครพิงค์" + "รพ.มหาราชนครเชียงใหม่ (สวนดอก)")
+  const keys = new Set([name]);
+  getRawDestTally().forEach(r => { if (r.current === name) keys.add(r.raw); });
   keys.forEach(k => { destSplits[k] = [p1, p2]; });
   saveDestSplitsToStorage();
   closeDestEditModal();
