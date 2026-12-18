@@ -139,6 +139,14 @@
   .destedit-cuts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
   .destedit-cut { font-family: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--navy); cursor: pointer; }
   .destedit-cut:hover { background: var(--blue-soft); border-color: var(--blue); }
+  .destedit-suggest { display: none; margin-top: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: #fff; max-height: 190px; overflow-y: auto; }
+  .destedit-suggest.show { display: block; }
+  .destedit-suggest-head { padding: 6px 10px; font-size: 11px; color: var(--text-light); background: var(--bg); border-bottom: 1px solid var(--border); position: sticky; top: 0; }
+  .destedit-suggest-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border: none; border-bottom: 1px solid var(--border); background: #fff; cursor: pointer; font-family: inherit; font-size: 12.5px; color: var(--text); }
+  .destedit-suggest-item:last-child { border-bottom: none; }
+  .destedit-suggest-item:hover { background: var(--blue-soft); }
+  .destedit-suggest-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .destedit-suggest-meta { flex-shrink: 0; font-size: 11px; color: var(--text-light); }
   .destedit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 
   /* ── โมดัล "จัดกลุ่มปลายทาง" ── */
@@ -637,15 +645,17 @@
       </div>
       <div class="modal-body">
         <label class="destedit-label" for="destEditInput">ชื่อปลายทาง (แก้ชื่อ หรือพิมพ์ชื่อปลายทางอื่นเพื่อรวมเข้าด้วยกัน)</label>
-        <input type="text" id="destEditInput" list="destEditOptions" autocomplete="off">
-        <datalist id="destEditOptions"></datalist>
+        <input type="text" id="destEditInput" autocomplete="off" oninput="renderDestSuggest('destEditInput','destSuggestMain')">
+        <div class="destedit-suggest" id="destSuggestMain"></div>
         <div class="destedit-hint" id="destEditHint"></div>
         <button class="btn btn-primary" style="width:100%;" onclick="saveDestEdit()">บันทึกชื่อปลายทาง</button>
         <div class="destedit-section" id="destSplitSection">
           <label class="destedit-label">แยกเป็น 2 ปลายทาง (กรณีบันทึก 2 สถานที่ติดกัน เว้นวรรคอย่างเดียว)</label>
           <div class="destedit-cuts" id="destSplitCuts"></div>
-          <input type="text" id="destSplitA" placeholder="ปลายทางที่ 1" autocomplete="off" style="margin-bottom:8px;">
-          <input type="text" id="destSplitB" placeholder="ปลายทางที่ 2" autocomplete="off">
+          <input type="text" id="destSplitA" placeholder="ปลายทางที่ 1" autocomplete="off" oninput="renderDestSuggest('destSplitA','destSuggestA')">
+          <div class="destedit-suggest" id="destSuggestA"></div>
+          <input type="text" id="destSplitB" placeholder="ปลายทางที่ 2" autocomplete="off" style="margin-top:8px;" oninput="renderDestSuggest('destSplitB','destSuggestB')">
+          <div class="destedit-suggest" id="destSuggestB"></div>
           <div class="destedit-hint">กดปุ่ม "ตัดหลัง …" เพื่อเลือกจุดตัด หรือพิมพ์ชื่อเองก็ได้ · ทริปที่เคยบันทึกด้วยข้อความนี้จะถูกนับเป็น 2 ปลายทางทันที (ไม่แก้ข้อมูลในชีต)</div>
           <button class="btn btn-primary" style="width:100%;" onclick="saveDestSplit()">แยกเป็น 2 ปลายทาง</button>
           <div id="destSplitUndo"></div>
@@ -1296,8 +1306,7 @@ function openDestEditModal(name) {
   destEditTarget = name;
   document.getElementById('destEditName').textContent = name;
   document.getElementById('destEditInput').value = name;
-  document.getElementById('destEditOptions').innerHTML =
-    destFreq.filter(d => d.name !== name).map(d => '<option value="' + escAttr(d.name) + '"></option>').join('');
+  ['destSuggestMain', 'destSuggestA', 'destSuggestB'].forEach(id => { const b = document.getElementById(id); b.classList.remove('show'); b.innerHTML = ''; });
   const pinned = !!allPins[normName(name)];
   document.getElementById('destEditHint').textContent = pinned
     ? 'ปลายทางนี้ปักหมุดแล้ว — หมุดจะย้ายไปใช้ชื่อใหม่ให้อัตโนมัติ'
@@ -1314,6 +1323,57 @@ function openDestEditModal(name) {
 function closeDestEditModal() {
   document.getElementById('destEditOverlay').classList.remove('show');
   destEditTarget = null;
+}
+
+// ── แสดงรายการปลายทางที่ "คล้ายกัน" ขณะพิมพ์ — กดเลือกเพื่อรวม/ใช้ชื่อปลายทางเดิมที่มีอยู่แล้ว ──
+function destSimKey_(s) {
+  return String(s || '').toLowerCase().replace(/[\s.\-_()]/g, '').replace(/^โรงพยาบาล/, 'รพ');
+}
+function destBigrams_(k) {
+  const out = [];
+  if (k.length < 2) { if (k) out.push(k); return out; }
+  for (let i = 0; i < k.length - 1; i++) out.push(k.substr(i, 2));
+  return out;
+}
+function destSimilarity_(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (b.indexOf(a) !== -1 || a.indexOf(b) !== -1) return 0.9; // ชื่อหนึ่งอยู่ในอีกชื่อ เช่น "อบจ" ใน "อบจ.เชียงใหม่"
+  const A = destBigrams_(a), B = destBigrams_(b);
+  const cnt = {};
+  B.forEach(g => { cnt[g] = (cnt[g] || 0) + 1; });
+  let inter = 0;
+  A.forEach(g => { if (cnt[g] > 0) { inter++; cnt[g]--; } });
+  return (2 * inter) / (A.length + B.length);
+}
+
+function renderDestSuggest(inputId, boxId) {
+  const box = document.getElementById(boxId);
+  const q = document.getElementById(inputId).value;
+  const qk = destSimKey_(q);
+  if (!qk) { box.classList.remove('show'); box.innerHTML = ''; return; }
+  const self = destEditTarget;
+  const items = destFreq
+    .filter(d => d.name !== self && normName(d.name) !== normName(q))
+    .map(d => ({ d, score: destSimilarity_(qk, destSimKey_(d.name)) }))
+    .filter(x => x.score >= 0.3)
+    .sort((a, b) => b.score - a.score || b.d.count - a.d.count)
+    .slice(0, 6);
+  if (!items.length) { box.classList.remove('show'); box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="destedit-suggest-head">ปลายทางที่คล้ายกัน — กดเพื่อใช้ชื่อนี้ (รวมกับปลายทางเดิม)</div>'
+    + items.map(x => {
+        const pinned = allPins[normName(x.d.name)] ? ' · ปักหมุดแล้ว' : '';
+        return '<button type="button" class="destedit-suggest-item" data-name="' + escHtml(x.d.name).replace(/"/g, '&quot;') + '">'
+          + '<span class="destedit-suggest-name">' + escHtml(x.d.name) + '</span>'
+          + '<span class="destedit-suggest-meta">' + x.d.count + ' ครั้ง' + pinned + '</span></button>';
+      }).join('');
+  box.classList.add('show');
+  box.querySelectorAll('.destedit-suggest-item').forEach(btn => {
+    btn.onclick = () => {
+      document.getElementById(inputId).value = btn.getAttribute('data-name');
+      box.classList.remove('show'); box.innerHTML = '';
+    };
+  });
 }
 
 // ── แยกปลายทาง: เตรียมช่องกรอก + ปุ่มจุดตัดตามช่องว่างในชื่อ ──
